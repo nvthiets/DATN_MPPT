@@ -3,7 +3,7 @@
 <title>Static Call Graph - [fw_MPPT\fw_MPPT.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image fw_MPPT\fw_MPPT.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060422: Last Updated: Tue Nov 24 11:52:30 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060422: Last Updated: Sun Nov 29 01:44:07 2026
 <BR><P>
 <H3>Maximum Stack Usage =        728 bytes + Unknown(Functions without stacksize, Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -1071,7 +1071,7 @@ Global Symbols
 <LI><a href="#[ae]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;MPPT_UI_Init
 </UL>
 
-<P><STRONG><a name="[d2]"></a>ST7789_Init</STRONG> (Thumb, 278 bytes, Stack size 24 bytes, st7789.o(i.ST7789_Init))
+<P><STRONG><a name="[d2]"></a>ST7789_Init</STRONG> (Thumb, 306 bytes, Stack size 24 bytes, st7789.o(i.ST7789_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 464<LI>Call Chain = ST7789_Init &rArr; ST7789_Fill_Color &rArr; ST7789_Fill &rArr; ST7789_SetAddressWindow &rArr; ST7789_WriteData &rArr; HAL_SPI_Transmit &rArr; SPI_EndRxTxTransaction &rArr; SPI_WaitFlagStateUntilTimeout
 </UL>
 <BR>[Calls]<UL><LI><a href="#[73]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;HAL_GPIO_WritePin
@@ -1603,7 +1603,7 @@ Local Symbols
 <BR>[Called By]<UL><LI><a href="#[77]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Buck_Task
 </UL>
 
-<P><STRONG><a name="[77]"></a>Buck_Task</STRONG> (Thumb, 500 bytes, Stack size 40 bytes, main.o(i.Buck_Task))
+<P><STRONG><a name="[77]"></a>Buck_Task</STRONG> (Thumb, 502 bytes, Stack size 40 bytes, main.o(i.Buck_Task))
 <BR><BR>[Stack]<UL><LI>Max Depth = 184<LI>Call Chain = Buck_Task &rArr; Buck_StartPWM &rArr; Buck_Fault &rArr; Power_Off &rArr; HAL_GPIO_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[78]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Buck_VinStartOK
@@ -1629,7 +1629,7 @@ Local Symbols
 <BR>[Called By]<UL><LI><a href="#[77]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Buck_Task
 </UL>
 
-<P><STRONG><a name="[c2]"></a>MX_GPIO_Init</STRONG> (Thumb, 142 bytes, Stack size 48 bytes, main.o(i.MX_GPIO_Init))
+<P><STRONG><a name="[c2]"></a>MX_GPIO_Init</STRONG> (Thumb, 152 bytes, Stack size 48 bytes, main.o(i.MX_GPIO_Init))
 <BR><BR>[Stack]<UL><LI>Max Depth = 88<LI>Call Chain = MX_GPIO_Init &rArr; HAL_GPIO_Init
 </UL>
 <BR>[Calls]<UL><LI><a href="#[74]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;HAL_GPIO_Init

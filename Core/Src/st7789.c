@@ -159,11 +159,18 @@ static void ST7789_SetAddressWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint1
  */
 void ST7789_Init(void)
 {
-	HAL_Delay(10);
+    /* Only call at boot with the power stage disabled. These fixed waits
+     * allow power-up settling, but do not verify the actual supply voltage.
+     * Deselect the bus while resetting the LCD independently of the MCU.
+     */
+    ST7789_UnSelect();
+    ST7789_DC_Clr();
     ST7789_RST_Clr();
-    HAL_Delay(10);
+    HAL_Delay(300);
     ST7789_RST_Set();
-    HAL_Delay(20);
+    HAL_Delay(150);
+    ST7789_WriteCommand(0x01); /* Software reset restores command state. */
+    HAL_Delay(150);
 
     ST7789_WriteCommand(ST7789_COLMOD);		//	Set color mode
     ST7789_WriteSmallData(ST7789_COLOR_MODE_16bit);
@@ -1052,3 +1059,6 @@ void ST7789_FontPreview(uint32_t hold_ms)
         HAL_Delay(hold_ms);
     }
 }*/
+
+
+

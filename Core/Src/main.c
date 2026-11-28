@@ -34,6 +34,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#ifndef BUCK_TEST_ENABLE
+#define BUCK_TEST_ENABLE 1 /* TFT diagnosis: relay, SD and PWM remain OFF. */
+#endif
 /* BENCH ONLY: 12 V input, NO battery or other source at Vout.
  * VCC driver is NOT measured; ADS checks are NOT short-circuit protection.
  * Keep the user's calibrated mppt_measure files unchanged.
@@ -53,6 +56,7 @@
 #define BUCK_VIN_DRIFT_MAX_V      0.3f
 #define BUCK_VOUT_BEFORE_ON_V     0.2f
 #define BUCK_VOUT_MAX_V           2.0f
+#define BUCK_VOUT_RUN_MAX_V       3.0f /* Only while PWM ramps/runs at up to 20%. */
 #define BUCK_CURRENT_LIMIT_A     0.3f
 /* Fixed zero offsets measured with NO fan/load, SD LOW, on this board at 12 V.
  * Do not learn/adapt these values while the charger is operating.
@@ -63,7 +67,7 @@
 #define BUCK_ACS_ZERO_ON_V        2.419f
 #define BUCK_PWM_HZ             50000U
 #define BUCK_INITIAL_CCR           72U /* 5% of 1440 */
-#define BUCK_TARGET_CCR           144U /* 10%, NOT MPPT */
+#define BUCK_TARGET_CCR           288U /* 20% of 1440, NOT MPPT */
 #define BUCK_CCR_STEP              14U
 #if MPPT_ADS_CURRENT_CH != 2U || MPPT_ADS_VIN_CH != 1U || MPPT_ADS_VOUT_CH != 0U
 #error "Check mppt_measure.h: A0=Vout, A1=Vin, A2=ACS712 required."
@@ -222,7 +226,7 @@ static uint8_t Buck_CheckLimits(void)
     if (!(vin >= BUCK_VIN_RUN_MIN_V && vin <= BUCK_VIN_RUN_MAX_V)) {
         Buck_Fault("FAULT VIN | OFF"); return 0U;
     }
-    if (!(vout >= -0.1f && vout <= BUCK_VOUT_MAX_V)) {
+    if (!(vout >= -0.1f && vout <= BUCK_VOUT_RUN_MAX_V)) {
         Buck_Fault("FAULT VOUT | OFF"); return 0U;
     }
     /* Filtered PV current: slow supervisory check, NOT a fast current trip. */
@@ -270,6 +274,7 @@ static void Buck_Task(void)
     uint32_t now = HAL_GetTick();
     float vin, delta;
     uint8_t fresh;
+    if (!BUCK_TEST_ENABLE) return;
     if (buck_state == BUCK_FAULT) return;
     fresh = Buck_DataFresh(now);
     if (buck_state != BUCK_WAIT_POWER) {
@@ -296,10 +301,10 @@ static void Buck_Task(void)
         }
         /* An unloaded output capacitor can retain or acquire a small voltage
          * during reset.  Keep every power command OFF and wait for it to fall
-         * below the pre-start threshold.  A voltage above the 2 V bench limit
+         * below the pre-start threshold. A voltage above the 3 V bench limit
          * is treated as an external/live output and latches a fault.
          */
-        if (!(Buck_RawVout() >= -0.1f && Buck_RawVout() <= BUCK_VOUT_MAX_V)) {
+        if (!(Buck_RawVout() >= -0.1f && Buck_RawVout() <= BUCK_VOUT_RUN_MAX_V)) {
             Buck_Fault("OUTPUT LIVE | OFF"); return;
         }
         if (Buck_RawVout() > BUCK_VOUT_BEFORE_ON_V) {
@@ -387,7 +392,7 @@ static void Buck_Task(void)
             if (buck_ccr >= BUCK_TARGET_CCR) {
                 buck_ccr = BUCK_TARGET_CCR;
                 buck_state = BUCK_RUNNING;
-                buck_message = "TEST 10% | BUCK ON";
+                buck_message = "TEST 20% | BUCK ON";
             }
             __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, buck_ccr);
         }
@@ -523,7 +528,7 @@ Power_SafeInit();
     last_ads_errors = measure->error_count;
     boot_ms = HAL_GetTick(); /* Full wait starts AFTER display initialization. */
     buck_state = BUCK_WAIT_POWER;
-    buck_message = "WAIT POWER | OFF";
+    buck_message = BUCK_TEST_ENABLE ? "WAIT POWER | OFF" : "TFT TEST | BUCK OFF";
     UpdateScreen();
     last_screen_ms = HAL_GetTick();
 	/* USER CODE END 2 */
@@ -757,7 +762,8 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, TFT_DC_Pin|TFT_RST_Pin|TFT_CS_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, TFT_DC_Pin|TFT_RST_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, TFT_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, BCCU_Pin|BUCK_SD_Pin, GPIO_PIN_RESET);
