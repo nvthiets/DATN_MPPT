@@ -65,10 +65,20 @@ void Error_Handler(void);
 #define TFT_RST_GPIO_Port GPIOA
 #define TFT_CS_Pin GPIO_PIN_4
 #define TFT_CS_GPIO_Port GPIOA
+#define BT1_Pin GPIO_PIN_1
+#define BT1_GPIO_Port GPIOB
 #define BCCU_Pin GPIO_PIN_10
 #define BCCU_GPIO_Port GPIOB
 #define BUCK_SD_Pin GPIO_PIN_11
 #define BUCK_SD_GPIO_Port GPIOB
+#define BT5_Pin GPIO_PIN_12
+#define BT5_GPIO_Port GPIOB
+#define BT4_Pin GPIO_PIN_13
+#define BT4_GPIO_Port GPIOB
+#define BT3_Pin GPIO_PIN_14
+#define BT3_GPIO_Port GPIOB
+#define BT2_Pin GPIO_PIN_15
+#define BT2_GPIO_Port GPIOB
 #define BUCK_IN_Pin GPIO_PIN_8
 #define BUCK_IN_GPIO_Port GPIOA
 

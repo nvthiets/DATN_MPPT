@@ -55,10 +55,12 @@ static void value_right(uint16_t x, uint16_t y, uint16_t w, const char *s,
 /* Label and value share one baseline, separated by only five pixels.
  * Clear the whole row so shorter values cannot leave old characters behind. */
 static void metric_row(uint16_t panel_x, uint16_t y, char label, const char *s,
-                       uint16_t bg, uint16_t label_color, uint16_t value_color)
+                       uint16_t bg, uint16_t label_color, uint16_t value_color,
+                       uint8_t estimated)
 {
     const FontDef *font = &Font_11x18;
     char prefix[3] = {label, ':', '\0'};
+    if (estimated) prefix[1] = '~';
     size_t n = strlen(s);
     uint16_t x = panel_x + 10U;
     erase(panel_x + 8U, y, 135, 23, bg);
@@ -289,32 +291,34 @@ void MPPT_UI_Draw(const MPPT_UI_Data *d)
     if (all || d->pv_voltage_mV != previous.pv_voltage_mV) {
         if (d->pv_voltage_mV == MPPT_UI_U32_NA) (void)snprintf(s, sizeof(s), "-- V");
         else format_voltage(s, sizeof(s), d->pv_voltage_mV);
-        metric_row(6, 139, 'U', s, M_PV_BG, M_PV, M_TEXT);
+        metric_row(6, 139, 'U', s, M_PV_BG, M_PV, M_TEXT, 0U);
     }
     if (all || d->pv_current_mA != previous.pv_current_mA) {
         if (d->pv_current_mA == MPPT_UI_I32_NA) (void)snprintf(s, sizeof(s), "-- A");
         else format_signed(s, sizeof(s), d->pv_current_mA, 2, "A");
-        metric_row(6, 163, 'I', s, M_PV_BG, M_PV, M_TEXT);
+        metric_row(6, 163, 'I', s, M_PV_BG, M_PV, M_TEXT, 0U);
     }
     if (all || d->pv_power_mW != previous.pv_power_mW) {
         if (d->pv_power_mW == MPPT_UI_I32_NA) (void)snprintf(s, sizeof(s), "-- W");
         else format_signed(s, sizeof(s), d->pv_power_mW, 1, "W");
-        metric_row(6, 187, 'P', s, M_PV_BG, M_PV, M_PV);
+        metric_row(6, 187, 'P', s, M_PV_BG, M_PV, M_PV, 0U);
     }
     if (all || d->battery_voltage_mV != previous.battery_voltage_mV) {
         if (d->battery_voltage_mV == MPPT_UI_U32_NA) (void)snprintf(s, sizeof(s), "-- V");
         else format_voltage(s, sizeof(s), d->battery_voltage_mV);
-        metric_row(165, 139, 'U', s, M_BAT_BG, M_BAT, M_TEXT);
+        metric_row(165, 139, 'U', s, M_BAT_BG, M_BAT, M_TEXT, 0U);
     }
     if (all || d->battery_current_mA != previous.battery_current_mA) {
         if (d->battery_current_mA == MPPT_UI_I32_NA) (void)snprintf(s, sizeof(s), "-- A");
         else format_signed(s, sizeof(s), d->battery_current_mA, 2, "A");
-        metric_row(165, 163, 'I', s, M_BAT_BG, M_BAT, M_TEXT);
+        /* One-ACS bench firmware: '~' explicitly marks estimated output.
+         * Change these two flags to 0 when a second ACS measures output. */
+        metric_row(165, 163, 'I', s, M_BAT_BG, M_BAT, M_TEXT, 1U);
     }
     if (all || d->battery_power_mW != previous.battery_power_mW) {
         if (d->battery_power_mW == MPPT_UI_I32_NA) (void)snprintf(s, sizeof(s), "-- W");
         else format_signed(s, sizeof(s), d->battery_power_mW, 1, "W");
-        metric_row(165, 187, 'P', s, M_BAT_BG, M_BAT, M_BAT);
+        metric_row(165, 187, 'P', s, M_BAT_BG, M_BAT, M_BAT, 1U);
     }
     (void)snprintf(time, sizeof(time), "%.19s", d->date_time ? d->date_time : "--/--/---- --:--:--");
     if (all || strcmp(time, previous_time) != 0) {
@@ -343,3 +347,6 @@ void MPPT_UI_DrawDemo(void)
     };
     MPPT_UI_Draw(&sample);
 }
+
+
+
