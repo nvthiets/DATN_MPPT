@@ -126,8 +126,19 @@ static BuckState fault_stage;
 static uint16_t fault_ccr;
 static uint32_t fault_ms;
 static char fault_message[40];
+/* Diagnostic only: preserve the original trip conditions and timings. */
+typedef enum {
+    ADS_DIAG_NONE = 0, ADS_DIAG_BOOT, ADS_DIAG_POINTER,
+    ADS_DIAG_ERRORS, ADS_DIAG_INVALID, ADS_DIAG_STALE
+} ADS_Diagnostic;
+static ADS_Diagnostic ads_fault_kind;
+static uint32_t ads_fault_age_ms, ads_fault_errors, ads_fault_i2c_error;
+static uint8_t ads_fault_valid;
+static char ads_fault_message[32];
 static MPPT_UI_Data screen;
 static uint32_t last_screen_ms;
+static uint8_t power_service_ready, power_service_busy, display_io_failed;
+static uint32_t power_service_ms;
 /* Debugger Watch: measure->adc_V[], vin_V, vout_V, ipv_A, error_count. */
 const MPPT_Measurement *measure;
 /* USER CODE END PV */
@@ -139,6 +150,8 @@ static void MX_I2C1_Init(void);
 static void MX_SPI1_Init(void);
 static void MX_TIM1_Init(void);
 /* USER CODE BEGIN PFP */
+void ST7789_Service(void);
+void ST7789_IOError(void);
 
 /* USER CODE END PFP */
 
@@ -207,6 +220,35 @@ static uint8_t Buck_DataFresh(uint32_t now)
 {
     return (uint8_t)(measure != 0 && measure->valid &&
         (uint32_t)(now - measure->updated_ms) <= BUCK_DATA_MAX_AGE_MS);
+}
+static void Buck_FaultADS(ADS_Diagnostic kind)
+{
+    static const char *const stage_name[] = {"BOOT", "RELAY", "RAMP", "HOLD", "FAULT"};
+    const char *code;
+    /* Buck_Fault disables SD/PWM/relay BEFORE copying or formatting evidence. */
+    Buck_Fault("ADS FAULT | OFF");
+    ads_fault_kind = kind;
+    ads_fault_age_ms = measure != 0 ?
+        (uint32_t)(fault_ms - fault_measure.updated_ms) : 0U;
+    ads_fault_errors = measure != 0 ? fault_measure.error_count : 0U;
+    ads_fault_valid = measure != 0 ? fault_measure.valid : 0U;
+    ads_fault_i2c_error = hi2c1.ErrorCode;
+    code = kind == ADS_DIAG_BOOT ? "NEW" :
+           kind == ADS_DIAG_POINTER ? "PTR" :
+           kind == ADS_DIAG_ERRORS ? "ERR" :
+           kind == ADS_DIAG_INVALID ? "BAD" : "OLD";
+    /* At most 19 characters: fits mppt_ui.c's existing status field. */
+    (void)snprintf(ads_fault_message, sizeof(ads_fault_message),
+        "ADS %s %s | OFF", code,
+        (unsigned)fault_stage < 5U ? stage_name[fault_stage] : "UNK");
+    buck_message = ads_fault_message;
+}
+static void Buck_FaultADSData(void)
+{
+    if (measure == 0) Buck_FaultADS(ADS_DIAG_POINTER);
+    else if (measure->error_count != last_ads_errors) Buck_FaultADS(ADS_DIAG_ERRORS);
+    else if (!measure->valid) Buck_FaultADS(ADS_DIAG_INVALID);
+    else Buck_FaultADS(ADS_DIAG_STALE);
 }
 static float Buck_RawVin(void)
 {
@@ -385,7 +427,7 @@ static void Buck_Task(void)
     fresh = Buck_DataFresh(now);
     if (buck_state != BUCK_WAIT_POWER) {
         if (!fresh || measure->error_count != last_ads_errors) {
-            Buck_Fault("FAULT ADS | OFF"); return;
+            Buck_FaultADSData(); return;
         }
         /* Relay settling has its own bounded qualification below.
          * Never enable SD/PWM while waiting for its current reading.
@@ -398,12 +440,12 @@ static void Buck_Task(void)
     case BUCK_WAIT_POWER:
         if (fresh) ads_seen = 1U;
         if (!ads_seen && (uint32_t)(now - boot_ms) >= BUCK_ADS_TIMEOUT_MS) {
-            Buck_Fault("FAULT ADS | OFF"); return;
+            Buck_FaultADS(ADS_DIAG_BOOT); return;
         }
-        if (ads_seen && !fresh) { Buck_Fault("FAULT ADS | OFF"); return; }
+        if (ads_seen && !fresh) { Buck_FaultADSData(); return; }
         if (!fresh) { vin_stable = 0U; break; }
         if (measure->error_count != last_ads_errors) {
-            Buck_Fault("FAULT ADS | OFF"); return;
+            Buck_FaultADSData(); return;
         }
         /* An unloaded output capacitor can retain or acquire a small voltage
          * during reset.  Keep every power command OFF and wait for it to fall
@@ -498,6 +540,27 @@ static void Buck_Task(void)
     default: Buck_Fault("FAULT STATE | OFF"); break;
     }
 }
+/* Main-context cooperative service, called by the LCD driver between bounded
+ * SPI transfers with CS released. Never draw the TFT from these callbacks.
+ * Check old data BEFORE polling ADS so a real missed deadline is not hidden. */
+void ST7789_Service(void)
+{
+    uint32_t now = HAL_GetTick();
+    if (!power_service_ready || power_service_busy ||
+        (uint32_t)(now - power_service_ms) < 2U) return;
+    power_service_busy = 1U;
+    power_service_ms = now;
+    Buck_Task();
+    MPPT_Measure_Task();
+    Buck_Task();
+    power_service_busy = 0U;
+}
+void ST7789_IOError(void)
+{
+    display_io_failed = 1U;
+    if (power_service_ready && buck_state != BUCK_FAULT)
+        Buck_Fault("FAULT TFT | OFF");
+}
 static int32_t milli(float v)
 {
     return (int32_t)(v * 1000.0f + (v >= 0.0f ? 0.5f : -0.5f));
@@ -506,9 +569,10 @@ static void UpdateScreen(void)
 {
     const MPPT_Measurement *display_measure = measure;
     uint8_t display_valid = Buck_DataFresh(HAL_GetTick());
-    if (buck_state == BUCK_FAULT && fault_measure_valid) {
+    if (buck_state == BUCK_FAULT) {
+        /* Never display recovered/live samples as if they were trip evidence. */
         display_measure = &fault_measure;
-        display_valid = 1U;
+        display_valid = fault_measure_valid;
     }
     screen.total_energy_Wh = MPPT_UI_U32_NA;
     screen.switching_frequency_Hz =
@@ -537,7 +601,29 @@ static void UpdateScreen(void)
         screen.pv_current_mA = screen.pv_power_mW = MPPT_UI_I32_NA;
     }
     screen.date_time = buck_message;
-    if (buck_state == BUCK_FAULT && fault_measure_valid) {
+    if (buck_state == BUCK_FAULT && ads_fault_kind != ADS_DIAG_NONE) {
+        uint32_t page = (uint32_t)(HAL_GetTick() - fault_ms) / 2000U % 4U;
+        /* Always cycle diagnostic pages, even if the failed ADC was invalid.
+         * All values are frozen; they cannot be overwritten by ADS recovery.
+         * Keep every page <=19 characters for the unchanged TFT UI. */
+        if (page == 1U) {
+            (void)snprintf(fault_message, sizeof(fault_message),
+                "AGE:%lums V:%u",
+                (unsigned long)(ads_fault_age_ms > 999999U ? 999999U : ads_fault_age_ms),
+                (unsigned)ads_fault_valid);
+            screen.date_time = fault_message;
+        } else if (page == 2U) {
+            (void)snprintf(fault_message, sizeof(fault_message),
+                "I2C:0x%08lX", (unsigned long)ads_fault_i2c_error);
+            screen.date_time = fault_message;
+        } else if (page == 3U) {
+            (void)snprintf(fault_message, sizeof(fault_message),
+                "ADC ERR:%lu V:%u",
+                (unsigned long)(ads_fault_errors > 999999U ? 999999U : ads_fault_errors),
+                (unsigned)ads_fault_valid);
+            screen.date_time = fault_message;
+        }
+    } else if (buck_state == BUCK_FAULT && fault_measure_valid) {
         /* Alternate stage label and actual current sample used by the trip.
          * No float printf support needed on Keil. Frozen panels are TRIP data.
          */
@@ -628,6 +714,9 @@ Power_SafeInit();
     buck_message = BUCK_TEST_ENABLE ? "WAIT POWER | OFF" : "TFT TEST | BUCK OFF";
     UpdateScreen();
     last_screen_ms = HAL_GetTick();
+    power_service_ms = last_screen_ms;
+    power_service_ready = 1U; /* Startup LCD/reset work has finished. */
+    if (display_io_failed) Buck_Fault("FAULT TFT | OFF");
 	/* USER CODE END 2 */
 
   /* Infinite loop */

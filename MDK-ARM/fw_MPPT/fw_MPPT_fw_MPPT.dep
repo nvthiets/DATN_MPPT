@@ -79,7 +79,7 @@ I (../Core/Inc/seven_segment.h)(0x6AFC2D10)
 I (../Core/Inc/fonts.h)(0x6AFC2D10)
 I (D:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x57F614C8)
 I (../Core/Inc/fonts_config.h)(0x6AFC2D10)
-F (..\Core\Src\st7789.c)(0x6B0B1D04)(--c99 -c --cpu Cortex-M3 -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32F1xx/Include -I ../Drivers/CMSIS/Include-I.\RTE\_fw_MPPT-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.0.1\CMSIS\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.4.1\Device\Include-D__UVISION_VERSION="538" -D_RTE_ -DSTM32F10X_MD -D_RTE_ -DUSE_HAL_DRIVER -DSTM32F103xB-o fw_mppt\st7789.o --omf_browse fw_mppt\st7789.crf --depend fw_mppt\st7789.d)
+F (..\Core\Src\st7789.c)(0x6B0BECD1)(--c99 -c --cpu Cortex-M3 -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32F1xx/Include -I ../Drivers/CMSIS/Include-I.\RTE\_fw_MPPT-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.0.1\CMSIS\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.4.1\Device\Include-D__UVISION_VERSION="538" -D_RTE_ -DSTM32F10X_MD -D_RTE_ -DUSE_HAL_DRIVER -DSTM32F103xB-o fw_mppt\st7789.o --omf_browse fw_mppt\st7789.crf --depend fw_mppt\st7789.d)
 I (../Core/Inc/st7789.h)(0x6AFD06A3)
 I (../Core/Inc/fonts.h)(0x6AFC2D10)
 I (D:\Keil_v5\ARM\ARMCC\include\stdint.h)(0x57F614C8)
@@ -113,7 +113,7 @@ I (../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_spi.h)(0x6AFCFF6A)
 I (../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_tim.h)(0x6AFCFF6A)
 I (../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_tim_ex.h)(0x6AFCFF6A)
 I (D:\Keil_v5\ARM\ARMCC\include\limits.h)(0x57F614C6)
-F (../Core/Src/main.c)(0x6B0BAD81)(--c99 -c --cpu Cortex-M3 -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32F1xx/Include -I ../Drivers/CMSIS/Include-I.\RTE\_fw_MPPT-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.0.1\CMSIS\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.4.1\Device\Include-D__UVISION_VERSION="538" -D_RTE_ -DSTM32F10X_MD -D_RTE_ -DUSE_HAL_DRIVER -DSTM32F103xB-o fw_mppt\main.o --omf_browse fw_mppt\main.crf --depend fw_mppt\main.d)
+F (../Core/Src/main.c)(0x6B0BECD1)(--c99 -c --cpu Cortex-M3 -g -O3 --apcs=interwork --split_sections -I ../Core/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc -I ../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy -I ../Drivers/CMSIS/Device/ST/STM32F1xx/Include -I ../Drivers/CMSIS/Include-I.\RTE\_fw_MPPT-ID:\Keil_v5\ARM\PACK\ARM\CMSIS\5.0.1\CMSIS\Include-ID:\Keil_v5\ARM\PACK\Keil\STM32F1xx_DFP\2.4.1\Device\Include-D__UVISION_VERSION="538" -D_RTE_ -DSTM32F10X_MD -D_RTE_ -DUSE_HAL_DRIVER -DSTM32F103xB-o fw_mppt\main.o --omf_browse fw_mppt\main.crf --depend fw_mppt\main.d)
 I (../Core/Inc/main.h)(0x6B0010E5)
 I (../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal.h)(0x6AFCFF6A)
 I (../Core/Inc/stm32f1xx_hal_conf.h)(0x6B0010E5)

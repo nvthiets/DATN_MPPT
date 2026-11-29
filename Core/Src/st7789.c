@@ -22,6 +22,14 @@ uint16_t ST7789_Width = PANEL_H, ST7789_Height = PANEL_W;
 uint16_t ST7789_Width = PANEL_W, ST7789_Height = PANEL_H;
 #endif
 static uint16_t x_shift, y_shift;
+/* Keil/GCC weak hooks: main.c overrides these to poll ADS/protection.
+ * They run in main context, never an ISR, with SPI completed and CS high. */
+__weak void ST7789_Service(void) { }
+__weak void ST7789_IOError(void) { }
+/* At 4.5 MHz a 256-byte transfer takes about 0.46 ms on the wire.
+ * Bound a failed LCD transfer too: do not block control for the old 1000 ms. */
+#define LCD_CHUNK_BYTES 256U
+#define LCD_IO_TIMEOUT_MS ((ST7789_SPI_TIMEOUT_MS < 5U) ? ST7789_SPI_TIMEOUT_MS : 5U)
 
 /**
  * @brief Write command to ST7789 controller
@@ -30,10 +38,13 @@ static uint16_t x_shift, y_shift;
  */
 static void ST7789_WriteCommand(uint8_t cmd)
 {
+	HAL_StatusTypeDef status;
 	ST7789_Select();
 	ST7789_DC_Clr();
-	HAL_SPI_Transmit(&ST7789_SPI_PORT, &cmd, sizeof(cmd), ST7789_SPI_TIMEOUT_MS);
+	status = HAL_SPI_Transmit(&ST7789_SPI_PORT, &cmd, sizeof(cmd), LCD_IO_TIMEOUT_MS);
 	ST7789_UnSelect();
+	if (status != HAL_OK) ST7789_IOError();
+	ST7789_Service();
 }
 
 /**
@@ -44,26 +55,30 @@ static void ST7789_WriteCommand(uint8_t cmd)
  */
 static void ST7789_WriteData(const uint8_t *buff, size_t buff_size)
 {
-    ST7789_Select();
-    ST7789_DC_Set();
     while (buff_size > 0U) {
         /* Even chunks also keep RGB565 pixel boundaries intact. */
-        uint16_t chunk = buff_size > 65534U ? 65534U : (uint16_t)buff_size;
+        uint16_t chunk = buff_size > LCD_CHUNK_BYTES ? LCD_CHUNK_BYTES : (uint16_t)buff_size;
         HAL_StatusTypeDef status;
+        ST7789_Select();
+        ST7789_DC_Set();
 #ifdef USE_DMA
         if (chunk >= 16U) {
             status = HAL_SPI_Transmit_DMA(&ST7789_SPI_PORT, (uint8_t *)buff, chunk);
             if (status == HAL_OK) {
                 uint32_t started = HAL_GetTick();
                 while (HAL_SPI_GetState(&ST7789_SPI_PORT) != HAL_SPI_STATE_READY) {
-                    if ((HAL_GetTick() - started) >= ST7789_SPI_TIMEOUT_MS) {
+                    if ((HAL_GetTick() - started) >= LCD_IO_TIMEOUT_MS) {
                         (void)HAL_SPI_Abort(&ST7789_SPI_PORT);
                         ST7789_UnSelect();
+                        ST7789_IOError();
+                        ST7789_Service();
                         return;
                     }
                 }
                 if (HAL_SPI_GetError(&ST7789_SPI_PORT) != HAL_SPI_ERROR_NONE) {
                     ST7789_UnSelect();
+                    ST7789_IOError();
+                    ST7789_Service();
                     return;
                 }
             }
@@ -71,8 +86,11 @@ static void ST7789_WriteData(const uint8_t *buff, size_t buff_size)
 #endif
         {
             status = HAL_SPI_Transmit(&ST7789_SPI_PORT, (uint8_t *)buff,
-                                      chunk, ST7789_SPI_TIMEOUT_MS);
+                                      chunk, LCD_IO_TIMEOUT_MS);
         }
+        ST7789_UnSelect();
+        if (status != HAL_OK) ST7789_IOError();
+        ST7789_Service();
         if (status != HAL_OK) break;
         buff += chunk;
         buff_size -= chunk;
