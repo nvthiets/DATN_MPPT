@@ -35,7 +35,7 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #ifndef BUCK_TEST_ENABLE
-#define BUCK_TEST_ENABLE 1 /* TFT diagnosis: relay, SD and PWM remain OFF. */
+#define BUCK_TEST_ENABLE 1 /* BENCH CV only: 12 V input, no battery/load. */
 #endif
 /* BENCH ONLY: 12 V input, NO battery or other source at Vout.
  * VCC driver is NOT measured; ADS checks are NOT short-circuit protection.
@@ -48,7 +48,18 @@
 #define BUCK_RELAY_TIMEOUT_MS    2000U
 #define BUCK_ADS_TIMEOUT_MS      5000U
 #define BUCK_DATA_MAX_AGE_MS      150U
-#define BUCK_RAMP_STEP_MS          20U
+#define CV_PERIOD_MS              50U
+#define CV_REF_STEP_V          0.010f
+#define CV_LOW_V               1.500f
+#define CV_HIGH_V              2.300f
+#define CV_DEADBAND_V          0.030f
+#define CV_STABLE_BAND_V       0.060f
+#define CV_STABLE_MS            1000U
+#define CV_LOW_HOLD_MS         15000U
+#define CV_REACH_TIMEOUT_MS    20000U
+#define CV_LIMIT_TIMEOUT_MS     2000U
+#define CV_TRACK_MARGIN_V      0.350f
+#define CV_TRACK_TRIP_MS         200U
 #define BUCK_VIN_START_MIN_V     11.5f
 #define BUCK_VIN_START_MAX_V     12.5f
 #define BUCK_VIN_RUN_MIN_V       11.0f
@@ -67,8 +78,8 @@
 #define BUCK_ACS_ZERO_ON_V        2.419f
 #define BUCK_PWM_HZ             50000U
 #define BUCK_INITIAL_CCR           72U /* 5% of 1440 */
-#define BUCK_TARGET_CCR           288U /* 20% of 1440, NOT MPPT */
-#define BUCK_CCR_STEP              14U
+#define BUCK_MAX_CCR              288U /* Hard cap 20%; never increased on error. */
+#define CV_CCR_STEP                 2U /* <=0.139 percentage point per fresh update. */
 #if MPPT_ADS_CURRENT_CH != 2U || MPPT_ADS_VIN_CH != 1U || MPPT_ADS_VOUT_CH != 0U
 #error "Check mppt_measure.h: A0=Vout, A1=Vin, A2=ACS712 required."
 #endif
@@ -93,7 +104,7 @@ typedef enum {
 } BuckState;
 static BuckState buck_state = BUCK_WAIT_POWER;
 static const char *buck_message = "WAIT POWER | OFF";
-static uint32_t boot_ms, state_ms, stable_ms, ramp_ms, last_ads_errors;
+static uint32_t boot_ms, state_ms, stable_ms, last_ads_errors;
 static uint16_t buck_ccr;
 static uint8_t vin_stable, ads_seen;
 static float vin_reference;
@@ -101,6 +112,13 @@ static uint32_t relay_sample_ms, relay_good_ms;
 static uint8_t relay_good;
 static float relay_vin_reference;
 static uint8_t relay_commanded_on;
+/* Debug Watch: cv_reference_V, cv_target_V, cv_phase, buck_ccr.
+ * Deliberately slow incremental voltage feedback, not a tuned charger PI loop.
+ */
+static float cv_reference_V, cv_target_V;
+static uint8_t cv_phase, cv_good, cv_limited, cv_tracking_high;
+static uint32_t cv_sample_ms, cv_control_ms, cv_phase_ms, cv_good_ms;
+static uint32_t cv_hold_ms, cv_limit_ms, cv_track_ms;
 /* Fault evidence is captured before measurements recover after shutdown. */
 static MPPT_Measurement fault_measure;
 static uint8_t fault_measure_valid;
@@ -265,9 +283,97 @@ static void Buck_StartPWM(void)
     HAL_Delay(2U);
     buck_ccr = BUCK_INITIAL_CCR;
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, buck_ccr);
-    ramp_ms = HAL_GetTick();
+    cv_reference_V = 0.6f;
+    cv_target_V = CV_LOW_V;
+    cv_phase = 0U;
+    cv_good = cv_limited = cv_tracking_high = 0U;
+    cv_sample_ms = measure->updated_ms;
+    cv_control_ms = cv_phase_ms = HAL_GetTick();
     buck_state = BUCK_RAMP;
-    buck_message = "RAMP | BUCK ON";
+    buck_message = "CV 1.50V | RAMP";
+}
+static void Buck_VoltageTask(uint32_t now)
+{
+    float vout, error, target_error;
+    uint8_t at_target;
+    /* No catch-up bursts: update at most once per NEW complete ADC scan and
+     * once per 50 ms. Raw A0 avoids the measurement display EMA's extra lag.
+     */
+    if (measure->updated_ms == cv_sample_ms ||
+        (uint32_t)(now - cv_control_ms) < CV_PERIOD_MS) return;
+    cv_sample_ms = measure->updated_ms;
+    cv_control_ms = now;
+    vout = Buck_RawVout();
+    if (cv_reference_V < cv_target_V) {
+        cv_reference_V += CV_REF_STEP_V;
+        if (cv_reference_V > cv_target_V) cv_reference_V = cv_target_V;
+    }
+    /* Sustained output above the reference is a fault, even below 3 V. */
+    if (vout > cv_reference_V + CV_TRACK_MARGIN_V) {
+        if (!cv_tracking_high) { cv_tracking_high = 1U; cv_track_ms = now; }
+        if ((uint32_t)(now - cv_track_ms) >= CV_TRACK_TRIP_MS) {
+            Buck_Fault("CV OVERSHOOT | OFF"); return;
+        }
+    } else cv_tracking_high = 0U;
+    error = cv_reference_V - vout;
+    if (error > CV_DEADBAND_V) {
+        if (buck_ccr < BUCK_MAX_CCR) {
+            buck_ccr = (uint16_t)(buck_ccr + CV_CCR_STEP);
+            if (buck_ccr > BUCK_MAX_CCR) buck_ccr = BUCK_MAX_CCR;
+        }
+    } else if (error < -CV_DEADBAND_V) {
+        if (buck_ccr > BUCK_INITIAL_CCR) {
+            buck_ccr = (uint16_t)(buck_ccr - CV_CCR_STEP);
+            if (buck_ccr < BUCK_INITIAL_CCR) buck_ccr = BUCK_INITIAL_CCR;
+        }
+    }
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, buck_ccr);
+    /* A missing/wrong voltage reading must not drive duty upward forever.
+     * A measured 20% ceiling may prevent reaching 2.30 V; stop and report it
+     * rather than raising the ceiling automatically.
+     */
+    if ((buck_ccr == BUCK_MAX_CCR && error > CV_STABLE_BAND_V) ||
+        (buck_ccr == BUCK_INITIAL_CCR && error < -CV_STABLE_BAND_V)) {
+        if (!cv_limited) { cv_limited = 1U; cv_limit_ms = now; }
+        if ((uint32_t)(now - cv_limit_ms) >= CV_LIMIT_TIMEOUT_MS) {
+            Buck_Fault("CV DUTY LIMIT | OFF"); return;
+        }
+    } else cv_limited = 0U;
+    target_error = vout - cv_target_V;
+    at_target = (uint8_t)(cv_reference_V >= cv_target_V &&
+        target_error >= -CV_STABLE_BAND_V && target_error <= CV_STABLE_BAND_V);
+    if (buck_state == BUCK_RAMP) {
+        if (!at_target) cv_good = 0U;
+        else {
+            if (!cv_good) { cv_good = 1U; cv_good_ms = now; }
+            if ((uint32_t)(now - cv_good_ms) >= CV_STABLE_MS) {
+                buck_state = BUCK_RUNNING;
+                cv_hold_ms = now;
+                buck_message = cv_phase ? "CV 2.30V | HOLD" : "CV 1.50V | HOLD";
+            }
+        }
+        if (buck_state == BUCK_RAMP &&
+            (uint32_t)(now - cv_phase_ms) >= CV_REACH_TIMEOUT_MS) {
+            Buck_Fault("CV TIMEOUT | OFF"); return;
+        }
+    } else {
+        /* Leaving the qualified band requires requalification. The low
+         * stage's 15 s hold must be continuous before the one-time step up.
+         */
+        if (!at_target) {
+            buck_state = BUCK_RAMP;
+            cv_phase_ms = now;
+            cv_good = 0U;
+            buck_message = cv_phase ? "CV 2.30V | RAMP" : "CV 1.50V | RAMP";
+        } else if (!cv_phase && (uint32_t)(now - cv_hold_ms) >= CV_LOW_HOLD_MS) {
+            cv_phase = 1U;
+            cv_target_V = CV_HIGH_V;
+            cv_phase_ms = now;
+            cv_good = cv_limited = cv_tracking_high = 0U;
+            buck_state = BUCK_RAMP;
+            buck_message = "CV 2.30V | RAMP";
+        }
+    }
 }
 static void Buck_Task(void)
 {
@@ -386,18 +492,9 @@ static void Buck_Task(void)
         }
         break;
     case BUCK_RAMP:
-        if ((uint32_t)(now - ramp_ms) >= BUCK_RAMP_STEP_MS) {
-            ramp_ms = now;
-            buck_ccr = (uint16_t)(buck_ccr + BUCK_CCR_STEP);
-            if (buck_ccr >= BUCK_TARGET_CCR) {
-                buck_ccr = BUCK_TARGET_CCR;
-                buck_state = BUCK_RUNNING;
-                buck_message = "TEST 20% | BUCK ON";
-            }
-            __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, buck_ccr);
-        }
+    case BUCK_RUNNING:
+        Buck_VoltageTask(now);
         break;
-    case BUCK_RUNNING: break;
     default: Buck_Fault("FAULT STATE | OFF"); break;
     }
 }
@@ -545,12 +642,12 @@ Power_SafeInit();
     Buck_Task();
     if ((uint32_t)(HAL_GetTick() - last_screen_ms) >= 200U) {
         last_screen_ms = HAL_GetTick();
-        /* Do not let screen drawing extend the staged startup/ramp. */
-        if (buck_state != BUCK_RELAY_SETTLE && buck_state != BUCK_RAMP) {
+        /* Show the CV reference phase during its slow ramp too. */
+        if (buck_state != BUCK_RELAY_SETTLE) {
             UpdateScreen();
         }
     }
-    if (buck_state != BUCK_RELAY_SETTLE && buck_state != BUCK_RAMP) {
+    if (buck_state != BUCK_RELAY_SETTLE) {
         MPPT_UI_Tick();
     }
     Buck_Task(); /* Check freshness again after blocking display work. */
@@ -820,6 +917,9 @@ void assert_failed(uint8_t *file, uint32_t line)
   /* USER CODE END 6 */
 }
 #endif /* USE_FULL_ASSERT */
+
+
+
 
 
 
